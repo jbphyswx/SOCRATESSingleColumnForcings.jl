@@ -183,12 +183,23 @@ output_positive(::Val{:qt_nudge}) = true # total specific humidity is positive-d
 
 # pre-regrid, full-grid (air + ground) field for an output, from the shared `base` column precompute.
 _full(base, air, ground) = combine_air_and_ground_data(air, ground, base.z_dim_num; insert_location = base.ground_indices)
+
+function _full_interp(base, air, bc::Interpolation.ValidBoundaryConditions = Interpolation.ExtrapolateBoundaryCondition())
+    air = _materialize(air)
+    p = vec(base.p)
+    ground = map(vec(base.pg), eachslice(air; dims = base.time_dim_num)) do pg, profile
+        Interpolation.fast1d_interp(pg, p, vec(profile); bc = bc)
+    end
+    return _full(base, air, reshape(ground, size(base.pg)))
+end
+
+
 compute(::Val{:dTdt_hadv}, base, tb) = _full(base, base.data["divT"], zero(base.FT)) # horizontal advective T tendency (ERA5)
 compute(::Val{:dqtdt_hadv}, base, tb) = _full(base, base.data["divq"], zero(base.FT)) # horizontal advective qt tendency (ERA5)
-compute(::Val{:u_nudge}, base, tb) = _full(base, base.data["u"], zero(base.FT)) # ERA5 horizontal wind (ground value 0)
-compute(::Val{:v_nudge}, base, tb) = _full(base, base.data["v"], zero(base.FT))
-compute(::Val{:ug_nudge}, base, tb) = _full(base, base.data["ug"], zero(base.FT)) # ERA5 geostrophic wind
-compute(::Val{:vg_nudge}, base, tb) = _full(base, base.data["vg"], zero(base.FT))
+compute(::Val{:u_nudge}, base, tb) = _full_interp(base, base.data["u"]) # ERA5 horizontal wind (ground value extrapolated like the SAM LES which extends as close to ground as possible)
+compute(::Val{:v_nudge}, base, tb) = _full_interp(base, base.data["v"]) # ERA5 horizontal wind (ground value extrapolated like the SAM LES which extends as close to ground as possible)
+compute(::Val{:ug_nudge}, base, tb) = _full_interp(base, base.data["ug"]) # ERA5 geostrophic wind (ground value extrapolated like the SAM LES which extends as close to ground as possible)
+compute(::Val{:vg_nudge}, base, tb) = _full_interp(base, base.data["vg"]) # ERA5 geostrophic wind (ground value extrapolated like the SAM LES which extends as close to ground as possible)
 compute(::Val{:qt_nudge}, base, tb) = _full(base, base.q, base.qg) # total specific humidity
 compute(::Val{:T_nudge}, base, tb) = _full(base, base.T, base.Tg) # absolute temperature
 compute(::Val{:H_nudge}, base, tb) =
